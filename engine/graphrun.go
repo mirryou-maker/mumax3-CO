@@ -46,6 +46,8 @@ func RunGraph(n int) {
 	}
 
 	assertGraphCompatible()
+	util.AssertMsg(hasGraphRunner(), "RunGraph: requires Heun (solver(2)), RK23 (solver(3)), RK45DP (solver(5), the default), RK56 (solver(6)), or BackwardEuler (solver(-1))")
+	DoOutput() // allow t=0 output, as runWhile does
 
 	stop := NSteps + n
 	condition := func() bool { return NSteps < stop }
@@ -84,9 +86,10 @@ func RunGraph(n int) {
 // the current solver has no graph runner -- in which case the caller (Run/
 // Steps) should fall back to RunWhile(condition).
 func tryRunGraph(condition func() bool) bool {
-	if !graphCompatible() || !graphWorthwhile() {
+	if !graphCompatible() || !graphWorthwhile() || !hasGraphRunner() {
 		return false
 	}
+	DoOutput() // allow t=0 output, as runWhile does
 
 	var fellBack bool
 	switch s := stepper.(type) {
@@ -114,6 +117,15 @@ func tryRunGraph(condition func() bool) bool {
 		RunWhile(condition)
 	}
 	return true
+}
+
+// hasGraphRunner reports whether the current solver has a graph runner.
+func hasGraphRunner() bool {
+	switch stepper.(type) {
+	case *Heun, *RK45DP, *RK23, *RK56, *BackwardEuler:
+		return true
+	}
+	return false
 }
 
 // assertGraphCompatible panics (via util.AssertMsg) if the current
@@ -146,6 +158,22 @@ func graphIncompatibilityReason() string {
 	}
 	if !isTimeIndependent(B_ext) {
 		return "B_ext must be time-independent (no extraTerms or time-dependent per-region value)"
+	}
+	// The spin-transfer-torque excitations J and FixedLayer, and the
+	// magnetoelastic strain components, are evaluated inside the captured
+	// torqueFn exactly like B_ext. If any of them depends on t, the captured
+	// graph would replay the capture-time value forever and silently give
+	// wrong results (found 2026-12-11: J(t) = cos(...) under RK45DP).
+	if !isTimeIndependent(J) {
+		return "J must be time-independent (no extraTerms or time-dependent per-region value)"
+	}
+	if !isTimeIndependent(FixedLayer) {
+		return "FixedLayer must be time-independent (no extraTerms or time-dependent per-region value)"
+	}
+	for _, e := range []*ScalarExcitation{exx, eyy, ezz, exy, exz, eyz} {
+		if !isScalarTimeIndependent(e) {
+			return e.name + " must be time-independent (no extraTerms or time-dependent per-region value)"
+		}
 	}
 	if len(customTerms) != 0 {
 		return "custom field terms (AddFieldTerm) are not supported"
@@ -235,6 +263,12 @@ func isTimeIndependent(e *Excitation) bool {
 	return true
 }
 
+// isScalarTimeIndependent is isTimeIndependent for a ScalarExcitation (the
+// magnetoelastic strain components exx..eyz).
+func isScalarTimeIndependent(e *ScalarExcitation) bool {
+	return len(e.extraTerms) == 0 && !hasTimeDependentRegion(&e.perRegion.regionwise)
+}
+
 // warmupTorque performs one full torque evaluation on the normal
 // (non-capturing) stream, before any CUDA Graph capture begins. SetTorque
 // (via SetEffectiveField) lazily uploads region-wise material parameter LUTs
@@ -308,7 +342,11 @@ func runGraphFixedDt(heun *Heun, condition func() bool) bool {
 	SanityCheck()
 	pause = false
 
+	// StepCaptureBody holds dy0 while it checks out dy and evaluates the torque,
+	// so warm up with one extra VECTOR buffer checked out (see warmupTorque).
+	dy0 := cuda.Buffer(VECTOR, M.Buffer().Size())
 	warmupTorque(M.Buffer())
+	cuda.Recycle(dy0)
 
 	// Redirect stream0 (normally the NULL stream, which does not support
 	// capture) to a dedicated capture/replay stream, and rebind the demag

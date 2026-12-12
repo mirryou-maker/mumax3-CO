@@ -74,6 +74,11 @@ type KernelNodeParams struct {
 	KernelParams   []unsafe.Pointer
 }
 
+// capturing is true between StreamBeginCapture and StreamEndCapture. MemAlloc
+// checks it: cuMemAlloc during capture crashes inside the driver with an
+// access violation that gives no hint of the cause.
+var capturing bool
+
 // Begins graph capture on a stream. While capturing, operations enqueued on
 // the stream are not executed but recorded into a graph (see EndCapture).
 func StreamBeginCapture(stream Stream, mode StreamCaptureMode) {
@@ -81,6 +86,7 @@ func StreamBeginCapture(stream Stream, mode StreamCaptureMode) {
 	if err != SUCCESS {
 		panic(err)
 	}
+	capturing = true
 }
 
 // Begins graph capture on this stream.
@@ -90,6 +96,7 @@ func (stream Stream) BeginCapture(mode StreamCaptureMode) {
 
 // Ends graph capture on a stream, returning the captured graph.
 func StreamEndCapture(stream Stream) Graph {
+	capturing = false
 	var graph C.CUgraph
 	err := Result(C.cuStreamEndCapture(C.CUstream(unsafe.Pointer(uintptr(stream))), &graph))
 	if err != SUCCESS {

@@ -14,6 +14,9 @@ type DevicePtr uintptr
 
 // Allocates a number of bytes of device memory.
 func MemAlloc(bytes int64) DevicePtr {
+	if capturing {
+		panic("cuMemAlloc during CUDA graph capture: allocate all buffers before StreamBeginCapture (see warmupTorque in engine/graphrun.go)")
+	}
 	var devptr C.CUdeviceptr
 	err := Result(C.cuMemAlloc(&devptr, C.size_t(bytes)))
 	if err != SUCCESS {

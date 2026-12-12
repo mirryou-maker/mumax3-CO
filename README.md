@@ -47,6 +47,7 @@ The graph path is automatically skipped (falling back silently to the original p
 
 - `Temp ≠ 0` (thermal fluctuations — cuRAND state management in captured graph unverified)
 - Time-dependent `B_ext` or material/torque parameters (21 parameters checked)
+- Time-dependent spin-transfer-torque excitations `J`, `FixedLayer`, or strain components `exx` … `eyz` (since v1.0.1)
 - `AddFieldTerm` custom field terms
 - `NoDemagSpins ≠ 0`
 - Mesh cell count > 800 000
@@ -131,9 +132,15 @@ All source modifications relative to `mumax/3@3fe3d41`:
 
 ## Compatibility
 
-- All 176 mumax³ regression tests pass (`test/` directory, `cwd=test/`).
+- All 176 mumax³ regression tests plus 2 graph-path tests (`test/graphheunfixdt.mx3`, `test/graphtimedep.mx3`) pass (`test/` directory, `cwd=test/`).
 - Results are **bit-identical** to upstream mumax³ on the same inputs whenever the graph path is active.
 - The graph path silently falls back to the standard path for any unsupported configuration.
+
+### Fixed in v1.0.1
+
+- **Wrong results with time-dependent `J`, `FixedLayer` or strain (`exx` … `eyz`).** v1.0.0 did not check these, so the graph path kept their value from the start of each `Steps()` / `Run()` call, with no error. Runs with AC or pulsed currents, a rotating fixed layer, or time-dependent strain made with v1.0.0 should be repeated.
+- **Crash with fixed-step Heun** (`SetSolver(2)` with `FixDt ≠ 0`) on the first graph run or after a grid-size change (`Exception 0xc0000005`). A capture-time allocation now stops with a clear error message instead of crashing.
+- **Missing t = 0 output** (`TableAutosave`, `AutoSave`) when a run started on the graph path.
 
 ---
 

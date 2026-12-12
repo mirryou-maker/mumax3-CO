@@ -1,0 +1,46 @@
+/*
+	Fixed-step Heun on the CUDA graph path, with no earlier run to fill the
+	buffer pool. This used to crash with Exception 0xc0000005 (cuMemAlloc
+	during graph capture), also after changing the grid size.
+
+	Steps(n) with n < 20 does not use graphs and serves as the reference.
+*/
+
+	SetGridSize(200, 50, 1)
+	SetCellSize(4e-9, 4e-9, 4e-9)
+
+	Msat = 860e3
+	Aex = 13e-12
+	alpha = 0.02
+	FixDt = 1e-14
+	SetSolver(2)
+
+	TOL := 1e-6
+
+// first run
+	m = uniform(1, 0.1, 0)
+	Steps(200)
+	mx := m.comp(0).average()
+	my := m.comp(1).average()
+	mz := m.comp(2).average()
+	expect("t", t, 2e-12, 1e-20)
+
+	m = uniform(1, 0.1, 0)
+	for i:=0; i<20; i++ {
+		Steps(10)
+	}
+	expectv("m", m.average(), vector(mx, my, mz), TOL)
+
+// grid resize empties the buffer pool
+	SetGridSize(96, 96, 1)
+	m = uniform(1, 0.1, 0)
+	Steps(40)
+	mx = m.comp(0).average()
+	my = m.comp(1).average()
+	mz = m.comp(2).average()
+
+	m = uniform(1, 0.1, 0)
+	for i:=0; i<4; i++ {
+		Steps(10)
+	}
+	expectv("m", m.average(), vector(mx, my, mz), TOL)
